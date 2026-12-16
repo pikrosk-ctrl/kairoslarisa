@@ -819,8 +819,13 @@
       <!-- ΔΕΥΤΕΡΟ: 24ΩΡΗ ΠΡΟΓΝΩΣΗ -->
       <div class="panel">
         <div class="panel-header">
-          <span>🌤️ 24ΩΡΗ ΠΡΟΓΝΩΣΗ ΛΑΡΙΣΑΣ (65% ICON + 35% ECMWF)</span>
+          <span id="forecast24hTitle">🌤️ 24ΩΡΗ ΠΡΟΓΝΩΣΗ ΛΑΡΙΣΑΣ (65% ICON + 35% ECMWF)</span>
           <div class="meteogram-controls">
+            <button type="button" class="mg-btn active" id="btnBlend65_35" onclick="setModelBlend(0.65)" title="65% ICON + 35% ECMWF">65/35</button>
+            <button type="button" class="mg-btn" id="btnBlend50_50" onclick="setModelBlend(0.50)" title="50% ICON + 50% ECMWF">50/50</button>
+            <button type="button" class="mg-btn" id="btnBlend35_65" onclick="setModelBlend(0.35)" title="35% ICON + 65% ECMWF">35/65</button>
+            <button type="button" class="mg-btn" id="btnBlend0_100" onclick="setModelBlend(0.00)" title="100% ECMWF">100% EC</button>
+            <button type="button" class="mg-btn" id="btnBlend100_0" onclick="setModelBlend(1.00)" title="100% ICON">100% IC</button>
             <button type="button" class="mg-btn" id="btnForecastPrev" onclick="scrollEl('forecastGrid', -240)" title="Προηγούμενες ώρες">◀</button>
             <button type="button" class="mg-btn" id="btnForecastNext" onclick="scrollEl('forecastGrid', 240)" title="Επόμενες ώρες">▶</button>
           </div>
@@ -1359,10 +1364,51 @@
       return valid.reduce((a, b) => a + b, 0) / valid.length;
     }
 
+    let iconBlendWeight = 0.65;
+
+    function getBlendLabel() {
+      const icPct = Math.round(iconBlendWeight * 100);
+      const ecPct = 100 - icPct;
+      return `${icPct}% ICON + ${ecPct}% ECMWF`;
+    }
+
+    function getBlendShortLabel() {
+      const icPct = Math.round(iconBlendWeight * 100);
+      const ecPct = 100 - icPct;
+      return `${icPct}% ICON / ${ecPct}% ECMWF`;
+    }
+
+    function applyBlendLabels() {
+      const lbl = getBlendLabel();
+      const t24 = document.getElementById('forecast24hTitle');
+      if (t24) t24.innerText = `🌤️ 24ΩΡΗ ΠΡΟΓΝΩΣΗ ΛΑΡΙΣΑΣ (${lbl})`;
+      const t3d = document.querySelector('#threeDayGrid')?.closest('.panel')?.querySelector('.panel-header span');
+      if (t3d) t3d.innerText = `🗓️ 3ΗΜΕΡΗ ΠΡΟΓΝΩΣΗ ΛΑΡΙΣΑΣ (${lbl})`;
+      const tmg = document.querySelector('#meteogram-section .panel-header span');
+      if (tmg) tmg.innerText = `📊 ΔΥΝΑΜΙΚΟ 24ΩΡΟ ΜΕΤΕΩΓΡΑΜΜΑ ΛΑΡΙΣΑΣ (${lbl})`;
+    }
+
+    function setModelBlend(wIcon) {
+      iconBlendWeight = Math.max(0, Math.min(1, Number(wIcon)));
+      const mapIds = {
+        "0.65": "btnBlend65_35",
+        "0.5": "btnBlend50_50",
+        "0.35": "btnBlend35_65",
+        "0": "btnBlend0_100",
+        "1": "btnBlend100_0"
+      };
+      const activeKey = String(iconBlendWeight);
+      Object.entries(mapIds).forEach(([k, id]) => {
+        document.getElementById(id)?.classList.toggle('active', k === activeKey);
+      });
+      applyBlendLabels();
+      updateDashboard();
+    }
+
     function weightedModelVal(iconVal, ecmwfVal, fallback) {
       const hasIcon = (typeof iconVal === 'number' && !isNaN(iconVal));
       const hasEcmwf = (typeof ecmwfVal === 'number' && !isNaN(ecmwfVal));
-      if (hasIcon && hasEcmwf) return (iconVal * 0.65) + (ecmwfVal * 0.35);
+      if (hasIcon && hasEcmwf) return (iconVal * iconBlendWeight) + (ecmwfVal * (1 - iconBlendWeight));
       if (hasIcon) return iconVal;
       if (hasEcmwf) return ecmwfVal;
       return fallback;
@@ -1433,7 +1479,7 @@
         return 0;
       }
 
-      const effAmount = Math.max(predPr, stepSnowCm * 0.85, (iconP * 0.65 + ecmwfP * 0.35));
+      const effAmount = Math.max(predPr, stepSnowCm * 0.85, (iconP * iconBlendWeight + ecmwfP * (1 - iconBlendWeight)));
       let pop = 36;
       if (effAmount >= 1.5) pop = 68;
       else if (effAmount >= 0.8) pop = 60;
@@ -1565,7 +1611,7 @@
       const modelGust = weightedModelVal(iconH?.gust, ecmwfH?.gust, Math.max(predWind, station.gust));
       const predGust = Math.max(predWind, Math.round(station.gust * stationWeight + modelGust * modelWeight));
 
-      const modelDir = weightedAngle(iconH?.dir, ecmwfH?.dir, 0.65, 0.35, station.dir);
+      const modelDir = weightedAngle(iconH?.dir, ecmwfH?.dir, iconBlendWeight, 1 - iconBlendWeight, station.dir);
       const predDir = weightedAngle(station.dir, modelDir, stationWeight, modelWeight, modelDir);
 
       const currentSpread = predT - predDew;
@@ -2427,7 +2473,7 @@
           const badgeLabel = hasPrecipSignal ? `Πιθαν. Φαιν.: ${badgeVal}%` : `Βεβαιότ.: ${badgeVal}%`;
           const badgeTitle = hasPrecipSignal
             ? "Πιθανότητα εκδήλωσης υετού στο 3ωρο"
-            : "Βεβαιότητα σύνθεσης 65% ICON + 35% ECMWF";
+            : `Βεβαιότητα σύνθεσης ${getBlendLabel()}`;
           const probClass = badgeVal >= 80 ? 'prob-high' : (badgeVal >= 60 ? 'prob-med' : 'prob-low');
 
           let cardIcon = item.icon;
@@ -2490,7 +2536,10 @@
 
         const topAlert = document.getElementById('topAlert');
         topAlert.className = 'alert-box';
-        const modelsStatus = `${iconHourly ? 'ICON 65% ✓' : 'ICON —'} / ${ecmwfHourly ? 'ECMWF 35% ✓' : 'ECMWF —'}`;
+        const icPct = Math.round(iconBlendWeight * 100);
+        const ecPct = 100 - icPct;
+        const modelsStatus = `${iconHourly ? `ICON ${icPct}% ✓` : 'ICON —'} / ${ecmwfHourly ? `ECMWF ${ecPct}% ✓` : 'ECMWF —'}`;
+        applyBlendLabels();
         let diagText = '';
 
         if (estSnowCm24 >= 5.0 && !rainDominates24) {
@@ -2592,7 +2641,7 @@
         roundBox(724, 62, 292, 54, 14, 'rgba(16, 185, 129, 0.14)', 'rgba(52, 211, 153, 0.48)');
         ctx.fillStyle = '#34d399';
         ctx.font = 'bold 21px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText('65% ICON / 35% ECMWF', 746, 96);
+        ctx.fillText(getBlendShortLabel(), 746, 96);
 
         const getTxt = (id, fb = '--') => {
           const el = document.getElementById(id);
@@ -2665,7 +2714,7 @@
 
         ctx.fillStyle = '#94a3b8';
         ctx.font = 'bold 23px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText('ΕΞΕΛΙΞΗ ΕΠΟΜΕΝΩΝ ΩΡΩΝ (65% ICON + 35% ECMWF)', 64, 692);
+        ctx.fillText(`ΕΞΕΛΙΞΗ ΕΠΟΜΕΝΩΝ ΩΡΩΝ (${getBlendLabel()})`, 64, 692);
 
         const targetHours = [3, 6, 9, 12];
         targetHours.forEach((hIdx, i) => {
@@ -2922,7 +2971,7 @@
         ctx.textAlign = 'left';
         ctx.fillStyle = '#e2e8f0';
         ctx.font = 'bold 21px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText('ΜΟΝΤΕΛΟ: 65% ICON + 35% ECMWF', 1446, 76);
+        ctx.fillText(`ΜΟΝΤΕΛΟ: ${getBlendLabel()}`, 1446, 76);
         ctx.fillStyle = '#94a3b8';
         ctx.font = '19px "Segoe UI", system-ui, sans-serif';
         ctx.fillText(`Έκδοση: ${nowStamp} • ΘΕΣΣΑΛΙΑ`, 1446, 108);
